@@ -1,0 +1,46 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Test, coverage, and evaluation artifacts
+.pytest_cache/
+.deepeval/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.hypothesis/
+
+# Static-analysis and test-runner caches
+.mypy_cache/
+.pyre/
+.ruff_cache/
+.tox/
+.nox/
+
+# Distribution and packaging output
+dist/
+build/
+site/
+*.egg
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+
+# Local Python environments
+.venv/
+venv/
+env/
+ENV/
+__pypackages__/
+
+# Local configuration and secrets (commit an .env.example if needed)
+.env
+.env.*
+!.env.example
+
+# OS-generated files
+.DS_Store
+Thumbs.db
+desktop.ini
+
