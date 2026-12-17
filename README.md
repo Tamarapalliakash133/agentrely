@@ -105,6 +105,8 @@ python -m pytest
 
 Contributions are welcome for metric formulations, structural analyzers, benchmark datasets, framework integrations, documentation, and tests. Please keep the core dependency-light and ensure a metric’s limitations are visible in its report.
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow and contribution guidelines.
+
 ## License
 
 MIT
