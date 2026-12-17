@@ -39,7 +39,10 @@ print(result.task_completeness)
 print(result.task_relevancy)
 print(result.task_correctness)
 print(result.task_success)
+print(result.formatted_scores)
+# {'task_completeness': '100.00%', 'task_relevancy': '100.00%', ...}
 print(result.summary)
+print(result.to_markdown_table())  # score table with low-score guidance
 ```
 
 `model` is recorded as evaluation metadata only; AgentRely will never silently send prompts, outputs, or API keys to a provider. Supply a `judge` callable explicitly if you want LLM-as-a-judge scoring.

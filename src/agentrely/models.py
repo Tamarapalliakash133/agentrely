@@ -119,12 +119,113 @@ class EvaluationResult:
     @property
     def summary(self) -> str:
         """Compact human-readable hand-off suitable for logs and CI output."""
+        scores = self.formatted_scores
         return (
-            f"success={self.task_success:.2f} "
-            f"(completeness={self.task_completeness:.2f}, "
-            f"relevancy={self.task_relevancy:.2f}, "
-            f"correctness={self.task_correctness:.2f})"
+            f"success={scores['task_success']} "
+            f"(completeness={scores['task_completeness']}, "
+            f"relevancy={scores['task_relevancy']}, "
+            f"correctness={scores['task_correctness']})"
         )
+
+    @property
+    def formatted_scores(self) -> Dict[str, str]:
+        """Return human-readable percentage scores rounded to two decimals.
+
+        The metric attributes remain normalized floats for comparisons,
+        thresholds, and machine-readable integrations.
+        """
+        return {
+            "task_completeness": f"{self.task_completeness:.2%}",
+            "task_relevancy": f"{self.task_relevancy:.2%}",
+            "task_correctness": f"{self.task_correctness:.2%}",
+            "task_success": f"{self.task_success:.2%}",
+        }
+
+    def to_markdown_table(self, low_score_threshold: float = 0.70) -> str:
+        """Render scores, detected causes, and improvement guidance as a table.
+
+        A metric below ``low_score_threshold`` receives targeted guidance based
+        on the deterministic signals collected during evaluation. This is a
+        display helper; the normalized metric values are unchanged.
+        """
+        if not 0.0 <= low_score_threshold <= 1.0:
+            raise ValueError("low_score_threshold must be between 0 and 1.")
+
+        metrics = (
+            ("Task completeness", "task_completeness", self.task_completeness),
+            ("Task relevancy", "task_relevancy", self.task_relevancy),
+            ("Task correctness", "task_correctness", self.task_correctness),
+            ("Task success", "task_success", self.task_success),
+        )
+        lines = [
+            "| Metric | Score | Status | Improvement |",
+            "| --- | ---: | --- | --- |",
+        ]
+        for label, metric, score in metrics:
+            is_low = score < low_score_threshold
+            status = "Improve" if is_low else "Good"
+            guidance = self._improvement_guidance(metric, low_score_threshold) if is_low else "-"
+            lines.append(
+                f"| {label} | {score:.2%} | {status} | {guidance} |"
+            )
+        return "\n".join(lines)
+
+    def _improvement_guidance(self, metric: str, threshold: float) -> str:
+        report = self.reports.get(metric)
+        signals = report.signals if report else {}
+
+        if metric == "task_completeness":
+            improvements = []
+            if signals.get("non_empty", 1.0) == 0.0:
+                improvements.append("Provide the requested output")
+            if signals.get("not_truncated", 1.0) == 0.0:
+                improvements.append("Finish the response and close code fences")
+            if signals.get("placeholder_free", 1.0) == 0.0:
+                improvements.append("Replace placeholders")
+            if signals.get("structural_completeness", 1.0) < 1.0:
+                improvements.append("Fix unclosed or invalid HTML/JSON")
+            if signals.get("content_depth", 1.0) < 0.70:
+                improvements.append("Include the remaining requested parts")
+            return "; ".join(improvements) or "Complete the requested output"
+
+        if metric == "task_relevancy":
+            improvements = []
+            if signals.get("intent_coverage", 1.0) < 0.50:
+                improvements.append("Address the requested task")
+            if signals.get("query_term_coverage", 1.0) < 0.25:
+                improvements.append("Cover key query requirements")
+            return "; ".join(improvements) or "Align more closely with the request"
+
+        if metric == "task_correctness":
+            improvements = []
+            if signals.get("structural_validity", 1.0) < 1.0:
+                improvements.append("Fix syntax or structure")
+            if (
+                signals.get("domain_requirement_check_applied", 0.0) == 1.0
+                and signals.get("detected_requirement_coverage", 1.0) < 1.0
+            ):
+                improvements.append("Add missing required elements")
+            if signals.get("reference_similarity", 1.0) < 0.70:
+                improvements.append("Align with the reference answer")
+            failed_validators = [
+                name for name, result in self.validation_results.items() if not result.passed
+            ]
+            if failed_validators:
+                improvements.append("Fix: " + ", ".join(failed_validators))
+            return "; ".join(improvements) or "Add a reference answer or validator"
+
+        low_metrics = [
+            label.lower()
+            for label, score in (
+                ("completeness", self.task_completeness),
+                ("relevancy", self.task_relevancy),
+                ("correctness", self.task_correctness),
+            )
+            if score < threshold
+        ]
+        if low_metrics:
+            return "Raise: " + ", ".join(low_metrics)
+        return "Raise the lowest contributing metric"
 
     def to_dict(self) -> Dict[str, Any]:
         """Return a JSON-serializable evaluation report."""
@@ -133,6 +234,7 @@ class EvaluationResult:
             "task_relevancy": self.task_relevancy,
             "task_correctness": self.task_correctness,
             "task_success": self.task_success,
+            "formatted_scores": self.formatted_scores,
             "model": self.model,
             "reports": {name: report.to_dict() for name, report in self.reports.items()},
             "validation_results": {

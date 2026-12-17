@@ -30,6 +30,12 @@ def test_evaluates_complete_relevant_registration_form() -> None:
     assert result.task_correctness > 0.90
     assert result.task_success > 0.85
     assert result.reports["structural_validity"].signals["html_balance"] == 1.0
+    assert result.formatted_scores["task_success"].endswith("%")
+    assert result.formatted_scores["task_success"].count(".") == 1
+    assert "success=" in result.summary and "%" in result.summary
+    table = result.to_markdown_table()
+    assert "| Metric | Score | Status | Improvement |" in table
+    assert "| Task success |" in table
     assert json.dumps(result.to_dict())
 
 
@@ -42,6 +48,9 @@ def test_incomplete_output_is_penalized() -> None:
     assert result.task_completeness < 0.50
     assert result.task_correctness < 0.60
     assert result.reports["task_completeness"].signals["placeholder_free"] == 0.0
+    table = result.to_markdown_table()
+    assert "Improve" in table
+    assert "Replace placeholders" in table
 
 
 def test_irrelevant_output_scores_lower_than_relevant_output() -> None:

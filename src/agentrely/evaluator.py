@@ -341,7 +341,9 @@ def _relevancy_report(query: str, output: str) -> MetricReport:
     )
 
 
-def _domain_requirements(query: str, output: str, structural: MetricReport) -> Tuple[float, Tuple[str, ...]]:
+def _domain_requirements(
+    query: str, output: str, structural: MetricReport
+) -> Tuple[float, Tuple[str, ...], bool]:
     """Score only concrete requirements that can be checked without guessing."""
     query_lower, output_lower = query.lower(), output.lower()
     checks: List[Tuple[str, bool]] = []
@@ -360,7 +362,7 @@ def _domain_requirements(query: str, output: str, structural: MetricReport) -> T
         checks.append(("valid Python", structural.signals.get("python_parse", 0.0) == 1.0))
 
     if not checks:
-        return 0.50, ("No domain-specific requirement checker applied.",)
+        return 0.50, ("No domain-specific requirement checker applied.",), False
     passed = [name for name, did_pass in checks if did_pass]
     missing = [name for name, did_pass in checks if not did_pass]
     notes: List[str] = []
@@ -368,7 +370,7 @@ def _domain_requirements(query: str, output: str, structural: MetricReport) -> T
         notes.append("Detected: " + ", ".join(passed) + ".")
     if missing:
         notes.append("Missing or not detected: " + ", ".join(missing) + ".")
-    return len(passed) / len(checks), tuple(notes)
+    return len(passed) / len(checks), tuple(notes), True
 
 
 def _reference_similarity(reference: str, output: str) -> float:
@@ -387,11 +389,14 @@ def _correctness_report(
     config: EvaluationConfig,
     validation_results: Mapping[str, ValidationResult],
 ) -> MetricReport:
-    requirement_score, requirement_notes = _domain_requirements(query, output, structural)
+    requirement_score, requirement_notes, requirement_check_applied = _domain_requirements(
+        query, output, structural
+    )
     score = 0.25 + 0.35 * structural.score + 0.30 * requirement_score + 0.10 * relevancy.score
     signals: Dict[str, float] = {
         "structural_validity": structural.score,
         "detected_requirement_coverage": requirement_score,
+        "domain_requirement_check_applied": float(requirement_check_applied),
         "relevancy_support": relevancy.score,
     }
     notes = list(requirement_notes)
