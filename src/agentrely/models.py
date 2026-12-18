@@ -106,6 +106,7 @@ class EvaluationResult:
     reports: Mapping[str, MetricReport]
     validation_results: Mapping[str, ValidationResult] = field(default_factory=dict)
     model: Optional[str] = None
+    task_type: Optional[str] = None
 
     def __post_init__(self) -> None:
         for name in (
@@ -178,12 +179,16 @@ class EvaluationResult:
             improvements = []
             if signals.get("non_empty", 1.0) == 0.0:
                 improvements.append("Provide the requested output")
+            if signals.get("not_refusal", 1.0) == 0.0:
+                improvements.append("Fulfill the request instead of refusing")
             if signals.get("not_truncated", 1.0) == 0.0:
                 improvements.append("Finish the response and close code fences")
             if signals.get("placeholder_free", 1.0) == 0.0:
                 improvements.append("Replace placeholders")
+            if signals.get("constraint_adherence", 1.0) < 1.0:
+                improvements.append("Satisfy explicit count, length, or format constraints")
             if signals.get("structural_completeness", 1.0) < 1.0:
-                improvements.append("Fix unclosed or invalid HTML/JSON")
+                improvements.append("Fix invalid or incomplete output structure")
             if signals.get("content_depth", 1.0) < 0.70:
                 improvements.append("Include the remaining requested parts")
             return "; ".join(improvements) or "Complete the requested output"
@@ -194,6 +199,8 @@ class EvaluationResult:
                 improvements.append("Address the requested task")
             if signals.get("query_term_coverage", 1.0) < 0.25:
                 improvements.append("Cover key query requirements")
+            if signals.get("bigram_coverage", 1.0) < 0.20:
+                improvements.append("Address key multi-word concepts from the query")
             return "; ".join(improvements) or "Align more closely with the request"
 
         if metric == "task_correctness":
@@ -205,6 +212,8 @@ class EvaluationResult:
                 and signals.get("detected_requirement_coverage", 1.0) < 1.0
             ):
                 improvements.append("Add missing required elements")
+            if signals.get("numeric_fact_match", 1.0) < 0.80:
+                improvements.append("Match key numbers and facts from the reference")
             if signals.get("reference_similarity", 1.0) < 0.70:
                 improvements.append("Align with the reference answer")
             failed_validators = [
@@ -236,6 +245,7 @@ class EvaluationResult:
             "task_success": self.task_success,
             "formatted_scores": self.formatted_scores,
             "model": self.model,
+            "task_type": self.task_type,
             "reports": {name: report.to_dict() for name, report in self.reports.items()},
             "validation_results": {
                 name: {

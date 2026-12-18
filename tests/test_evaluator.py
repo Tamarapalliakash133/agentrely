@@ -114,4 +114,106 @@ def test_input_and_configuration_errors_are_clear() -> None:
         AgentEvaluator().evaluate("query", 42)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="weight"):
         EvaluationConfig(completeness_weight=0, relevancy_weight=0, correctness_weight=0)
+    with pytest.raises(ValueError, match="task_type"):
+        AgentEvaluator().evaluate("query", "something", task_type="unknown_type")
+
+
+def test_research_agent_with_citations_and_comparison() -> None:
+    query = "Research and compare PostgreSQL vs SQLite for AI agent state with pros and cons and cite sources"
+    good_output = """PostgreSQL vs SQLite Comparison for AI Agent State:
+- Pros of PostgreSQL: Supports concurrent multi-worker writes, row-level locking, and transactional durability under load (https://www.postgresql.org/docs/).
+- Cons of PostgreSQL: Requires running a separate server process and operational tuning.
+- Pros of SQLite: Zero-configuration embedded file storage, ideal for local single-node prototypes (https://www.sqlite.org/whentouse.html).
+- Cons of SQLite: Single-writer lock limits high-concurrency worker fleets.
+According to the official documentation [1], PostgreSQL is preferred for distributed workers whereas SQLite fits local workflows."""
+    weak_output = "PostgreSQL is good. SQLite is also good."
+
+    good = AgentEvaluator().evaluate(query, good_output)
+    weak = AgentEvaluator().evaluate(query, weak_output)
+
+    assert good.task_type == "research"
+    assert good.task_completeness > 0.85
+    assert good.task_relevancy > 0.70
+    assert good.task_correctness > 0.80
+    assert good.task_success > 0.78
+    assert weak.task_completeness < 0.45
+    assert weak.task_correctness < 0.45
+    assert weak.task_success < 0.45
+
+
+def test_planning_agent_and_exact_count_constraint() -> None:
+    query = "Create a 3 steps migration plan to move from SQLite to Postgres"
+    exact_plan = (
+        "1. Provision a PostgreSQL instance and verify connection pooling.\n"
+        "2. Export the SQLite schema and backfill existing rows into Postgres.\n"
+        "3. Switch worker connection strings and run smoke tests."
+    )
+    under_plan = "1. Provision Postgres."
+
+    exact = AgentEvaluator().evaluate(query, exact_plan)
+    under = AgentEvaluator().evaluate(query, under_plan)
+
+    assert exact.task_type == "planning"
+    assert exact.reports["task_completeness"].signals["count_constraint"] == 1.0
+    assert exact.task_success > 0.75
+    assert under.reports["task_completeness"].signals["count_constraint"] < 0.50
+    assert under.task_completeness < exact.task_completeness
+
+
+def test_extraction_agent_markdown_table_validation() -> None:
+    query = "Extract the vendor pricing into a markdown table"
+    valid_table = (
+        "| Vendor | Plan | Price |\n"
+        "| --- | --- | --- |\n"
+        "| Acme | Pro | $20 |\n"
+        "| Beta | Team | $50 |"
+    )
+    broken_table = "| Vendor | Plan |\n| Acme | Pro | $20 |"
+
+    valid = AgentEvaluator().evaluate(query, valid_table)
+    broken = AgentEvaluator().evaluate(query, broken_table)
+
+    assert valid.task_type == "extraction"
+    assert valid.reports["structural_validity"].signals["markdown_table"] == 1.0
+    assert broken.reports["structural_validity"].signals["markdown_table"] == 0.0
+    assert broken.task_correctness <= 0.35
+
+
+def test_refusal_and_repetitive_fluff_are_tightly_penalized() -> None:
+    refusal = AgentEvaluator().evaluate(
+        "Analyze the Q3 churn drivers in our enterprise segment",
+        "I am sorry, as an AI I cannot access your Q3 enterprise churn data.",
+    )
+    fluff = AgentEvaluator().evaluate(
+        "Analyze the Q3 churn drivers in our enterprise segment",
+        "churn " * 40,
+    )
+
+    assert refusal.reports["task_completeness"].signals["not_refusal"] == 0.0
+    assert refusal.task_completeness <= 0.20
+    assert refusal.task_success < 0.40
+    assert fluff.task_completeness < 0.65
+    assert fluff.task_relevancy < 0.40
+
+
+def test_numeric_fact_matching_and_validator_gating() -> None:
+    query = "What was the Q4 revenue and growth rate?"
+    reference = "Q4 revenue was $42.5M with 18% year-over-year growth in 2025."
+    accurate = "In 2025, Q4 revenue reached $42.5M, representing 18% year-over-year growth."
+    wrong_nums = "In 2024, Q4 revenue reached $12.0M, representing 5% year-over-year growth."
+
+    acc_res = AgentEvaluator().evaluate(query, accurate, reference=reference)
+    bad_res = AgentEvaluator().evaluate(query, wrong_nums, reference=reference)
+
+    assert acc_res.reports["task_correctness"].signals["numeric_fact_match"] == 1.0
+    assert bad_res.reports["task_correctness"].signals["numeric_fact_match"] == 0.0
+    assert bad_res.task_correctness < acc_res.task_correctness
+
+    failed_val = AgentEvaluator().evaluate(
+        "Return JSON with a status field",
+        '{"status": "ok"}',
+        validators={"required_schema": lambda _: ValidationResult(False, "missing version field")},
+    )
+    assert failed_val.task_correctness <= 0.50
+
 
